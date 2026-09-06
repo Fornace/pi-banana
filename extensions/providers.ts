@@ -69,7 +69,11 @@ export async function resolveProvider(ctx: any): Promise<Provider> {
 
 // ─── OpenAI-compat calls ─────────────────────────────────────────────
 
-/** Map aspect ratio + size tier to a generic WxH string. */
+/** Round to the nearest multiple of 16 (never below 16): the OpenAI-compatible
+ * image upstream rejects sizes whose width or height is not divisible by 16. */
+const round16 = (n: number): number => Math.max(16, Math.round(n / 16) * 16);
+
+/** Map aspect ratio + size tier to a generic WxH string (multiples of 16). */
 export function sizeFor(aspectRatio: string, imageSize: string): string {
 	const base = imageSize === "4K" ? 4096 : imageSize === "2K" ? 2048 : 1024;
 	const ratio = (() => {
@@ -77,8 +81,8 @@ export function sizeFor(aspectRatio: string, imageSize: string): string {
 		return w && h ? w / h : 1;
 	})();
 	if (Math.abs(ratio - 1) < 0.01) return `${base}x${base}`;
-	if (ratio > 1) return `${base}x${Math.round(base / ratio)}`;
-	return `${Math.round(base * ratio)}x${base}`;
+	if (ratio > 1) return `${round16(base)}x${round16(Math.round(base / ratio))}`;
+	return `${round16(Math.round(base * ratio))}x${round16(base)}`;
 }
 
 async function asBuffer(data: any): Promise<Buffer> {
