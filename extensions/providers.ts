@@ -121,10 +121,15 @@ export async function openaiEditImage(
 	form.append("model", opts.model);
 	form.append("prompt", opts.prompt);
 	form.append("size", opts.size);
+	// A single reference image is the plain "image" file part. Multiple
+	// references must be appended as repeated "image[]" parts: the
+	// /images/edits upstream rejects duplicate "image" fields with
+	// 400 "Duplicate parameter image".
+	const field = opts.images.length > 1 ? "image[]" : "image";
 	for (const img of opts.images) {
 		const bytes = Buffer.from(img.data, "base64");
 		const ext = img.mimeType.split("/")[1] ?? "png";
-		form.append("image", new Blob([bytes], { type: img.mimeType }), `ref.${ext}`);
+		form.append(field, new Blob([bytes], { type: img.mimeType }), `ref.${ext}`);
 	}
 	const res = await fetch(`${config.baseUrl}/images/edits`, {
 		method: "POST",
