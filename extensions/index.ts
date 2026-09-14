@@ -30,7 +30,7 @@ import {
 	Text,
 } from "@earendil-works/pi-tui";
 import { GoogleGenAI } from "@google/genai";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, resolve } from "node:path";
@@ -222,6 +222,19 @@ async function loadReferenceImage(
 	return { data: buf.toString("base64"), mimeType };
 }
 
+// Inline preview bytes, loaded at render time from the file the tool wrote.
+// Nothing image-sized is kept on the tool result itself: content goes to the
+// model and details go into the saved session, and a base64 PNG in either one
+// is counted against the context by request guards for the rest of the session.
+function readPreview(outputPath?: string): string | undefined {
+	if (typeof outputPath !== "string" || !outputPath) return undefined;
+	try {
+		return readFileSync(outputPath).toString("base64");
+	} catch {
+		return undefined; // moved, deleted, or unreadable: show the rest of the card
+	}
+}
+
 async function resolveOutputPath(
 	cwd: string,
 	prompt: string,
@@ -389,7 +402,7 @@ export default function (pi: ExtensionAPI) {
 					details: {
 						prompt: params.prompt, model: oaiModel, quality, aspectRatio, imageSize,
 						mimeType: "image/png", outputPath: outPath, editing,
-						referenceImages: params.referenceImages, imageBase64: buf.toString("base64"),
+						referenceImages: params.referenceImages,
 					},
 				};
 			}
@@ -510,9 +523,9 @@ export default function (pi: ExtensionAPI) {
 				: `Generated → ${outPath}`;
 
 			return {
-				// Only text in content — the base64 image goes into details
-				// so it does not bloat conversation history sent to the LLM.
-				// renderResult reads the image from details for inline display.
+				// Only text in content, and no image bytes in details either:
+				// details are persisted in the session and counted by request
+				// guards. renderResult loads the preview from outputPath.
 				content: [{ type: "text", text: summary }],
 				details: {
 					prompt: params.prompt,
@@ -524,14 +537,15 @@ export default function (pi: ExtensionAPI) {
 					outputPath: outPath,
 					editing,
 					referenceImages: params.referenceImages,
-					imageBase64: base64,
 				},
 			};
 		},
 
 		renderResult(result, _options, theme) {
-			// Image is in details (not content) so base64 does not bloat
-			// conversation history sent to the LLM on subsequent turns.
+			// No image bytes travel with the result: content stays text so it
+			// does not bloat LLM history, and details stay small so the saved
+			// session does not carry a megabyte per picture. The preview is
+			// read back from the file that was just written.
 			const { details, content } = result;
 			const container = new Container();
 
@@ -542,11 +556,12 @@ export default function (pi: ExtensionAPI) {
 				container.addChild(new Text(theme.fg("success", "✔ " + summaryText), 1, 0));
 			}
 
-			// 2. Image from details
-			if (details && (details as any).imageBase64) {
+			// 2. Image, read from the saved file
+			const preview = readPreview((details as any)?.outputPath);
+			if (preview) {
 				container.addChild(new Spacer(1));
 				container.addChild(
-					new Image((details as any).imageBase64, (details as any).mimeType ?? "image/png", {
+					new Image(preview, (details as any).mimeType ?? "image/png", {
 						fallbackColor: (s: string) => theme.fg("muted", s),
 					}, {
 						maxWidthCells: 80,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.3
+
+- `banana_image` no longer puts the generated image's base64 in the tool result's `details`. Details are persisted in the session file and counted by request guards, so a 537KB PNG added 716,624 base64 characters — about 179k tokens under a bytes/4 estimate — to every later request in that session, even though providers only ever transmit `content`. A 2026-09-14 session paused its spend guard on exactly this.
+- The inline preview is unchanged: `renderResult` reads the image back from `outputPath` at render time. If that file has been moved or deleted, the settings card renders without the picture.
+- Image sizes for OpenAI-compatible providers round to multiples of 16.
+- Multiple `referenceImages` are now appended as separate `image[]` parts on `/images/edits`.
+
 ## 2.5.2
 
 - Added a `max` quality tier for premium image work. With the Mantice configuration, `max` routes to `fornace-image-max`, backed by GPT Image 2.
